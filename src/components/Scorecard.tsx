@@ -44,6 +44,9 @@ function Scorecard({ game }: { game: GameType }) {
   const [history, setHistory] = useState<GameHistoryRecord[]>([]);
   const [draftPlayer, setDraftPlayer] = useState("");
   const [focusedCell, setFocusedCell] = useState<string | null>(null);
+  // Seat being dragged to reorder players, and the seat it would drop onto.
+  const [dragSeat, setDragSeat] = useState<number | null>(null);
+  const [dropSeat, setDropSeat] = useState<number | null>(null);
   const isNarrow = useNarrowLayout();
   const { user } = useAuth();
 
@@ -148,6 +151,46 @@ function Scorecard({ game }: { game: GameType }) {
         return updated;
       })
     );
+  };
+
+  // Moves a seat (with its account and score column) to another seat's
+  // position. Dealing follows seat order, so this also changes the next dealer.
+  const moveSeat = (from: number, to: number) => {
+    if (from === to) return;
+    const move = <T,>(arr: T[]) => {
+      const next = [...arr];
+      const [item] = next.splice(from, 1);
+      next.splice(to, 0, item);
+      return next;
+    };
+    updatePlayers(move(players), move(players.map((_, i) => playerIds[i] ?? null)));
+    updateScores(padRounds(scores, players.length).map(move));
+  };
+
+  // Pointer events cover mouse and touch alike; the handle captures the
+  // pointer and we find the seat under the finger on each move.
+  const seatAt = (x: number, y: number): number | null => {
+    const el = document.elementFromPoint(x, y)?.closest("[data-seat]");
+    return el ? Number(el.getAttribute("data-seat")) : null;
+  };
+
+  const handleDragStart = (e: React.PointerEvent, index: number) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragSeat(index);
+    setDropSeat(index);
+  };
+
+  const handleDragMove = (e: React.PointerEvent) => {
+    if (dragSeat === null) return;
+    const seat = seatAt(e.clientX, e.clientY);
+    if (seat !== null) setDropSeat(seat);
+  };
+
+  const handleDragEnd = () => {
+    if (dragSeat !== null && dropSeat !== null) moveSeat(dragSeat, dropSeat);
+    setDragSeat(null);
+    setDropSeat(null);
   };
 
   const addRound = () => {
@@ -305,6 +348,7 @@ function Scorecard({ game }: { game: GameType }) {
                 {activePlayers.map(({ name, index }) => (
                   <div
                     key={index}
+                    data-seat={index}
                     style={{
                       display: "flex",
                       alignItems: "center",
@@ -312,8 +356,37 @@ function Scorecard({ game }: { game: GameType }) {
                       gap: 6,
                       padding: "12px 6px 11px",
                       borderBottom: `1px solid ${colors.ink}`,
+                      opacity: dragSeat === index ? 0.4 : 1,
+                      background:
+                        dragSeat !== null && dropSeat === index && dragSeat !== index
+                          ? colors.ruleFaint
+                          : "transparent",
                     }}
                   >
+                    <span
+                      role="button"
+                      aria-label={`Drag to move ${name}`}
+                      title="Drag to reorder"
+                      onPointerDown={(e) => handleDragStart(e, index)}
+                      onPointerMove={handleDragMove}
+                      onPointerUp={handleDragEnd}
+                      onPointerCancel={() => {
+                        setDragSeat(null);
+                        setDropSeat(null);
+                      }}
+                      style={{
+                        color: colors.inputBorder,
+                        cursor: dragSeat === index ? "grabbing" : "grab",
+                        touchAction: "none",
+                        userSelect: "none",
+                        fontSize: 16,
+                        lineHeight: 1,
+                        padding: "4px 2px",
+                        flex: "none",
+                      }}
+                    >
+                      ⠿
+                    </span>
                     <input
                       type="text"
                       value={name}
